@@ -92,51 +92,46 @@ function extractEmbedding(resp) {
   return null;
 }
 
-async function semanticSearch(env, chunks, question, topK = 15) {
-  if (!env || !env.AI || !env.VECTORIZE) return null;
-  let vec;
-  try {
-    const embResp = await env.AI.run('@cf/baai/bge-m3', { text: ['query: ' + question] });
-    vec = extractEmbedding(embResp);
-  } catch (e) {
-    console.error('embedding failed:', e?.message || e);
-    return null;
+async function searchChunks(env, question, topK = 15) {
+  // 1. Semantic search via Vectorize (text stored in metadata -> no chunks.json fetch)
+  if (env?.VECTORIZE && env?.AI) {
+    try {
+      const embResp = await env.AI.run('@cf/baai/bge-m3', { text: ['query: ' + question] });
+      const vec = extractEmbedding(embResp);
+      if (vec) {
+        const res = await env.VECTORIZE.query(vec, { topK: topK * 3, returnMetadata: 'all' });
+        const matches = res?.matches || [];
+        const scored = [];
+        for (const m of matches) {
+          const md = m?.metadata || {};
+          if (typeof m.score !== 'number' || m.score < 0.15) continue;
+          const ch = {
+            x: md.x || '',
+            v: md.vid || '',
+            s: typeof md.s === 'number' ? md.s : 0,
+            t: md.t || '',
+            u: md.u || '',
+            ts: md.ts || ''
+          };
+          if (!ch.x) continue;
+          scored.push({ score: m.score, chunk: ch, videoId: ch.v });
+        }
+        const seen = new Set();
+        const diverse = [];
+        for (const s of scored) {
+          if (diverse.length >= topK) break;
+          if (seen.has(s.videoId) && s.score < 0.3) continue;
+          seen.add(s.videoId);
+          diverse.push(s);
+        }
+        if (diverse.length > 0) return diverse;
+      }
+    } catch (e) {
+      console.error('semantic search failed, falling back to lexical:', e?.message || e);
+    }
   }
-  if (!vec) return null;
-
-  let matches;
-  try {
-    const res = await env.VECTORIZE.query(vec, { topK: topK * 3, returnMetadata: 'all' });
-    matches = res?.matches || [];
-  } catch (e) {
-    console.error('vectorize query failed:', e?.message || e);
-    return null;
-  }
-
-  const scored = [];
-  for (const m of matches) {
-    const idx = m?.metadata?.idx;
-    const ch = (typeof idx === 'number' && chunks[idx]) ? chunks[idx] : null;
-    if (!ch) continue;
-    if (typeof m.score !== 'number' || m.score < 0.15) continue;
-    scored.push({ score: m.score, chunk: ch, videoId: ch.v });
-  }
-
-  // diverse selection per video
-  const seen = new Set();
-  const diverse = [];
-  for (const s of scored) {
-    if (diverse.length >= topK) break;
-    if (seen.has(s.videoId) && s.score < 0.3) continue;
-    seen.add(s.videoId);
-    diverse.push(s);
-  }
-  return diverse.length > 0 ? diverse : null;
-}
-
-async function searchChunks(env, chunks, question, topK = 15) {
-  const semantic = await semanticSearch(env, chunks, question, topK);
-  if (semantic) return semantic;
+  // 2. Fallback: lexical on chunks.json
+  const chunks = await getChunks(env);
   return lexicalSearch(chunks, question, topK);
 }
 
@@ -330,8 +325,7 @@ export default {
           );
         }
 
-        const chunks = await getChunks(env);
-        const topChunks = (await searchChunks(env, chunks, question, topK))
+        const topChunks = (await searchChunks(env, question, topK))
           .filter(c => c.score > 0.01);
 
         const sources = topChunks.map(c => ({
@@ -373,8 +367,7 @@ export default {
           );
         }
 
-        const chunks = await getChunks(env);
-        const topChunks = (await searchChunks(env, chunks, question, 10))
+        const topChunks = (await searchChunks(env, question, 10))
           .filter(c => c.score > 0.01);
 
         return new Response(JSON.stringify({
