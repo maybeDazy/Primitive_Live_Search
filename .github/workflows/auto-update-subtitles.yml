@@ -30,7 +30,6 @@ jobs:
       - name: Run subtitle update
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          YT_DLP_FALLBACK: 'true'
           YT_TRANSCRIPT_PROXY: ${{ secrets.YT_DLP_PROXY }}
           RETRY_WITHOUT_PROXY_ON_BLOCK: 'true'
           PYTHON_BIN: python3
