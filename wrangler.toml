@@ -2,8 +2,15 @@ name = "primitive-live-search-ai"
 main = "worker/index.js"
 compatibility_date = "2025-02-01"
 
+[ai]
+binding = "AI"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "primitive-subtitles"
+
 [vars]
-LLM_MODEL = "qwen/qwen3.5-122b-a10b"
+LLM_MODEL = "poolside/laguna-xs-2.1"
 CHUNKS_URL = "https://raw.githubusercontent.com/maybeDazy/Primitive_Live_Search/main/subtitles/chunks.json"
 
 [env.production]

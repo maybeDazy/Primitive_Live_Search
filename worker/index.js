@@ -41,7 +41,7 @@ function tokenize(text) {
   return { words, bigrams, raw: s };
 }
 
-function searchChunks(chunks, question, topK = 15) {
+function lexicalSearch(chunks, question, topK = 15) {
   const q = tokenize(question);
   const scored = [];
   for (let i = 0; i < chunks.length; i++) {
@@ -80,6 +80,66 @@ function searchChunks(chunks, question, topK = 15) {
   return diverse;
 }
 
+function extractEmbedding(resp) {
+  if (!resp) return null;
+  const data = resp.data || resp.result?.data || resp.result || resp;
+  if (Array.isArray(data)) {
+    const first = data[0];
+    if (Array.isArray(first)) return first;
+    if (first && Array.isArray(first.embedding)) return first.embedding;
+  }
+  if (data && Array.isArray(data.embedding)) return data.embedding;
+  return null;
+}
+
+async function semanticSearch(env, chunks, question, topK = 15) {
+  if (!env || !env.AI || !env.VECTORIZE) return null;
+  let vec;
+  try {
+    const embResp = await env.AI.run('@cf/baai/bge-m3', { text: ['query: ' + question] });
+    vec = extractEmbedding(embResp);
+  } catch (e) {
+    console.error('embedding failed:', e?.message || e);
+    return null;
+  }
+  if (!vec) return null;
+
+  let matches;
+  try {
+    const res = await env.VECTORIZE.query(vec, { topK: topK * 3, returnMetadata: 'all' });
+    matches = res?.matches || [];
+  } catch (e) {
+    console.error('vectorize query failed:', e?.message || e);
+    return null;
+  }
+
+  const scored = [];
+  for (const m of matches) {
+    const idx = m?.metadata?.idx;
+    const ch = (typeof idx === 'number' && chunks[idx]) ? chunks[idx] : null;
+    if (!ch) continue;
+    if (typeof m.score !== 'number' || m.score < 0.15) continue;
+    scored.push({ score: m.score, chunk: ch, videoId: ch.v });
+  }
+
+  // diverse selection per video
+  const seen = new Set();
+  const diverse = [];
+  for (const s of scored) {
+    if (diverse.length >= topK) break;
+    if (seen.has(s.videoId) && s.score < 0.3) continue;
+    seen.add(s.videoId);
+    diverse.push(s);
+  }
+  return diverse.length > 0 ? diverse : null;
+}
+
+async function searchChunks(env, chunks, question, topK = 15) {
+  const semantic = await semanticSearch(env, chunks, question, topK);
+  if (semantic) return semantic;
+  return lexicalSearch(chunks, question, topK);
+}
+
 function buildContextText(topChunks) {
   return topChunks.map((c, i) => {
     const ch = c.chunk;
@@ -114,7 +174,7 @@ async function generateAnswer(question, topChunks, env) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
 
-  const model = env.LLM_MODEL || 'qwen/qwen3.5-122b-a10b';
+  const model = env.LLM_MODEL || 'poolside/laguna-xs-2.1';
 
   const resp = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
     method: 'POST',
@@ -141,7 +201,8 @@ async function generateAnswer(question, topChunks, env) {
   }
 
   const data = await resp.json();
-  return data.choices[0].message.content;
+  const msg = data.choices?.[0]?.message || {};
+  return msg.content || msg.reasoning_content || '';
 }
 
 function encodeSSE(event, data) {
@@ -150,7 +211,7 @@ function encodeSSE(event, data) {
 
 async function streamAnswer(question, topChunks, sources, env) {
   const context = buildContextText(topChunks);
-  const model = env.LLM_MODEL || 'qwen/qwen3.5-122b-a10b';
+  const model = env.LLM_MODEL || 'poolside/laguna-xs-2.1';
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
@@ -208,7 +269,8 @@ async function streamAnswer(question, topChunks, sources, env) {
 
           try {
             const parsed = JSON.parse(payload);
-            const content = parsed.choices?.[0]?.delta?.content || '';
+            const delta = parsed.choices?.[0]?.delta || {};
+            const content = delta.content || delta.reasoning_content || '';
             if (content) {
               hasContent = true;
               await writer.write(encoder.encode(encodeSSE('token', { content })));
@@ -269,7 +331,7 @@ export default {
         }
 
         const chunks = await getChunks(env);
-        const topChunks = searchChunks(chunks, question, topK)
+        const topChunks = (await searchChunks(env, chunks, question, topK))
           .filter(c => c.score > 0.01);
 
         const sources = topChunks.map(c => ({
@@ -312,7 +374,7 @@ export default {
         }
 
         const chunks = await getChunks(env);
-        const topChunks = searchChunks(chunks, question, 10)
+        const topChunks = (await searchChunks(env, chunks, question, 10))
           .filter(c => c.score > 0.01);
 
         return new Response(JSON.stringify({

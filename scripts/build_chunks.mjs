@@ -11,6 +11,13 @@ const OUTPUT_PATH = path.join(SUBTITLES_DIR, 'chunks.json');
 const CHUNK_LINES = Number.parseInt(process.env.CHUNK_LINES || '250', 10);
 const CHUNK_OVERLAP = Number.parseInt(process.env.CHUNK_OVERLAP || '0', 10);
 
+const CF_ACCOUNT_ID = process.env.CF_ACCOUNT_ID || '';
+const CF_API_TOKEN = process.env.CF_API_TOKEN || '';
+const VECTORIZE_INDEX = process.env.VECTORIZE_INDEX || 'primitive-subtitles';
+const EMBED_MODEL = '@cf/baai/bge-m3';
+const EMBED_BATCH = 50;
+const UPSERT_BATCH = 1000;
+
 function timeToSeconds(ts) {
   const m = ts.match(/(\d+):(\d+):(\d+)(?:[.,](\d+))?/);
   if (!m) return 0;
@@ -89,6 +96,60 @@ function groupIntoChunks(entries, linesPerChunk, overlap) {
   return chunks;
 }
 
+async function cfFetch(pathname, options = {}) {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}${pathname}`;
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'Authorization': `Bearer ${CF_API_TOKEN}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.success === false) {
+    throw new Error(`CF API ${pathname} failed: ${res.status} ${JSON.stringify(json.errors || json)}`);
+  }
+  return json;
+}
+
+async function embedAndUpsert(chunks) {
+  console.log(`Embedding ${chunks.length} chunks via ${EMBED_MODEL}...`);
+  const vectors = [];
+  for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
+    const batch = chunks.slice(i, i + EMBED_BATCH);
+    const texts = batch.map(c => 'passage: ' + c.x);
+    const json = await cfFetch(`/ai/run/${EMBED_MODEL}`, {
+      method: 'POST',
+      body: JSON.stringify({ text: texts })
+    });
+    const data = json.result?.data || json.result || json.data || [];
+    for (let j = 0; j < batch.length; j++) {
+      const item = Array.isArray(data) ? data[j] : null;
+      const emb = Array.isArray(item) ? item : (item?.embedding || item?.values || null);
+      if (!emb) throw new Error(`No embedding for chunk ${i + j}`);
+      vectors.push({
+        id: String(i + j),
+        values: emb,
+        metadata: { idx: i + j }
+      });
+    }
+    if (i % (EMBED_BATCH * 4) === 0) {
+      console.log(`  embedded ${Math.min(i + EMBED_BATCH, chunks.length)}/${chunks.length}`);
+    }
+  }
+  console.log(`Upserting ${vectors.length} vectors to Vectorize index ${VECTORIZE_INDEX}...`);
+  for (let i = 0; i < vectors.length; i += UPSERT_BATCH) {
+    const batch = vectors.slice(i, i + UPSERT_BATCH);
+    await cfFetch(`/vectorize/v2/indexes/${VECTORIZE_INDEX}/upsert`, {
+      method: 'POST',
+      body: JSON.stringify({ vectors: batch })
+    });
+    console.log(`  upserted ${Math.min(i + UPSERT_BATCH, vectors.length)}/${vectors.length}`);
+  }
+  console.log('Vectorize upsert complete.');
+}
+
 async function main() {
   console.log('Loading subtitle mapping...');
   const mapping = JSON.parse(fs.readFileSync(MAPPING_PATH, 'utf-8'));
@@ -146,6 +207,13 @@ async function main() {
     s: c.s,
     x: c.x.slice(0, 600)
   }));
+
+  // Optional: compute embeddings and upsert to Cloudflare Vectorize
+  if (CF_ACCOUNT_ID && CF_API_TOKEN) {
+    await embedAndUpsert(compactChunks);
+  } else {
+    console.log('Skipping Vectorize upsert: CF_ACCOUNT_ID / CF_API_TOKEN not set.');
+  }
 
   const outputData = {
     version: 3,
