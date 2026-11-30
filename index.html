@@ -3006,6 +3006,7 @@
     function displaySemanticResults(results, keyword) {
       const resultsElement = document.getElementById('results');
       const summaryElement = document.getElementById('summary');
+      renderPartnerLinks(keyword);
       resultsElement.innerHTML = '';
 
       if (!results || results.length === 0) {
