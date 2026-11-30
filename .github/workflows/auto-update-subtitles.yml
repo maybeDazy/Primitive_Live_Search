@@ -21,7 +21,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Python dependencies
-        run: pip install youtube_transcript_api requests yt-dlp
+        run: pip install -r scripts/requirements.txt yt-dlp
 
       - uses: actions/setup-node@v4
         with:
