@@ -156,6 +156,7 @@ function isSkippableTranscriptError(error) {
 
 function isProxyRetryableTranscriptError(error) {
   const msg = String(error?.message || '').toLowerCase();
+  const stderr = String(error?.stderr || '').toLowerCase();
   return (
     msg.includes('requests blocked') ||
     msg.includes('ip is blocked') ||
@@ -163,7 +164,13 @@ function isProxyRetryableTranscriptError(error) {
     msg.includes('requestexception') ||
     msg.includes('proxyerror') ||
     msg.includes('tunnel connection failed') ||
-    msg.includes('403 forbidden')
+    msg.includes('403 forbidden') ||
+    stderr.includes('requests blocked') ||
+    stderr.includes('ip has been blocked') ||
+    stderr.includes('could not retrieve a transcript') ||
+    stderr.includes('403 client error') ||
+    stderr.includes('proxyerror') ||
+    stderr.includes('tunnel connection failed')
   );
 }
 
