@@ -3021,11 +3021,14 @@
 
       summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${results.length}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
 
+      // Store full texts for expand/collapse (avoid HTML attribute escaping issues)
+      window.__semanticResultTexts = results.map(r => r.text || '');
+
       let html = '';
       results.forEach((r, i) => {
-        const safeVideoId = sanitizeYouTubeVideoId((r.videoUrl || '').match(/v=([0-9A-Za-z_-]+)/)?.[1] || '');
         const url = sanitizeExternalUrl(r.videoUrl + '&t=' + (r.startSeconds ? Math.floor(r.startSeconds) : 0));
-        const text = escapeHtml((r.text || '').slice(0, 200));
+        const previewText = escapeHtml((r.text || '').slice(0, 200));
+        const needsExpand = (r.text || '').length > 200;
         html += `
           <div class="result-group" style="animation-delay: ${i * 0.05}s">
             <a class="video-title" href="${url}" target="_blank" rel="noopener noreferrer">
@@ -3044,7 +3047,8 @@
             </div>
             <ul class="subtitle-matches">
               <li class="subtitle-match">
-                <div class="match-context">${text}...</div>
+                <div class="match-context" id="ctx-${i}">${previewText}${needsExpand ? '...' : ''}</div>
+                ${needsExpand ? `<button class="load-more-btn" data-idx="${i}" style="margin-top:6px;"><i class="fas fa-ellipsis-h"></i> 자막 더 보기</button>` : ''}
                 <div class="match-controls">
                   <a href="${url}" target="_blank" rel="noopener noreferrer" class="match-time">
                     <i class="fas fa-play"></i>
@@ -3058,6 +3062,24 @@
       });
 
       resultsElement.innerHTML = html;
+
+      // Expand/collapse surrounding context
+      resultsElement.querySelectorAll('.load-more-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.idx, 10);
+          const ctxEl = document.getElementById(`ctx-${idx}`);
+          const full = (window.__semanticResultTexts || [])[idx] || '';
+          if (ctxEl.dataset.expanded === 'true') {
+            ctxEl.textContent = full.slice(0, 200) + '...';
+            ctxEl.dataset.expanded = 'false';
+            btn.innerHTML = '<i class="fas fa-ellipsis-h"></i> 자막 더 보기';
+          } else {
+            ctxEl.textContent = full;
+            ctxEl.dataset.expanded = 'true';
+            btn.innerHTML = '<i class="fas fa-chevron-up"></i> 접기';
+          }
+        });
+      });
     }
 
     // AI Q&A 검색 실행 함수
