@@ -150,7 +150,9 @@ function isSkippableTranscriptError(error) {
     msg.includes('403 forbidden') ||
     stderr.includes('transcriptsdisabled') ||
     stderr.includes('notranscriptfound') ||
-    stderr.includes('could not retrieve a transcript')
+    stderr.includes('could not retrieve a transcript') ||
+    stderr.includes('requestexception') ||
+    stderr.includes('name or service not known')
   );
 }
 
@@ -169,6 +171,8 @@ function isProxyRetryableTranscriptError(error) {
     stderr.includes('ip has been blocked') ||
     stderr.includes('could not retrieve a transcript') ||
     stderr.includes('403 client error') ||
+    stderr.includes('requestexception') ||
+    stderr.includes('name or service not known') ||
     stderr.includes('proxyerror') ||
     stderr.includes('tunnel connection failed')
   );
