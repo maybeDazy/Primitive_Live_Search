@@ -377,7 +377,7 @@ export default {
             videoUrl: c.chunk.u,
             startTime: c.chunk.ts,
             startSeconds: c.chunk.s || 0,
-            text: c.chunk.x.slice(0, 300)
+            text: c.chunk.x
           }))
         }), { headers: corsHeaders });
       } catch (err) {
