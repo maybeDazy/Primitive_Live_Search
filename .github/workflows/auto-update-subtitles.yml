@@ -36,6 +36,9 @@ jobs:
         run: node scripts/auto_update_subtitles.mjs
 
       - name: Build chunks for AI search
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: node scripts/build_chunks.mjs
 
       - name: Commit and push changes
