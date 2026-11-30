@@ -113,7 +113,7 @@ async function cfFetch(pathname, options = {}) {
   return json;
 }
 
-async function embedAndUpsert(chunks) {
+async function embedAndUpsert(chunks, videos) {
   console.log(`Embedding ${chunks.length} chunks via ${EMBED_MODEL}...`);
   const vectors = [];
   for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
@@ -128,10 +128,25 @@ async function embedAndUpsert(chunks) {
       const item = Array.isArray(data) ? data[j] : null;
       const emb = Array.isArray(item) ? item : (item?.embedding || item?.values || null);
       if (!emb) throw new Error(`No embedding for chunk ${i + j}`);
+      const c = batch[j];
+      const v = videos[c.i] || {};
       vectors.push({
         id: String(i + j),
         values: emb,
-        metadata: { idx: i + j }
+        metadata: {
+          idx: i + j,
+          x: c.x,
+          vid: v.v || '',
+          t: v.t || '',
+          u: v.u || '',
+          s: c.s,
+          ts: (() => {
+            const h = Math.floor(c.s / 3600);
+            const m = Math.floor((c.s % 3600) / 60);
+            const sec = Math.floor(c.s % 60);
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+          })()
+        }
       });
     }
     if (i % (EMBED_BATCH * 4) === 0) {
@@ -210,7 +225,7 @@ async function main() {
 
   // Optional: compute embeddings and upsert to Cloudflare Vectorize
   if (CF_ACCOUNT_ID && CF_API_TOKEN) {
-    await embedAndUpsert(compactChunks);
+    await embedAndUpsert(compactChunks, videoMapArr);
   } else {
     console.log('Skipping Vectorize upsert: CF_ACCOUNT_ID / CF_API_TOKEN not set.');
   }
