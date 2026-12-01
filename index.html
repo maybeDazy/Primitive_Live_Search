@@ -2504,12 +2504,14 @@
       }
     }
 
-    function renderSurroundingSubtitles(matchElement, subtitles, filepath, centerIndex) {
+    function renderSurroundingSubtitles(matchElement, subtitles, filepath, centerIndex, options = {}) {
       const surroundingDiv = matchElement.querySelector('.surrounding-subtitles');
       if (!surroundingDiv) return;
 
-      const startIndex = Math.max(0, centerIndex - 5);
-      const endIndex = Math.min(subtitles.length - 1, centerIndex + 5);
+      const behind = Number.isFinite(options.behind) ? options.behind : 5;
+      const ahead = Number.isFinite(options.ahead) ? options.ahead : 5;
+      const startIndex = Math.max(0, centerIndex - behind);
+      const endIndex = Math.min(subtitles.length - 1, centerIndex + ahead);
       let surroundingHTML = '';
 
       for (let i = startIndex; i <= endIndex; i++) {
@@ -3098,7 +3100,7 @@
           const timeStart = m.startTime || '00:00:00';
           const seconds = m.startSeconds || 0;
           const url = sanitizeExternalUrl(m.videoUrl + '&t=' + Math.floor(seconds));
-          const previewText = escapeHtml((m.text || '').slice(0, 200));
+          const previewText = formatSubtitleText((m.text || '').slice(0, 200), keyword);
           const needsExpand = (m.text || '').length > 200;
           batchHTML += `
               <li class="subtitle-match" data-idx="${m.globalIdx}" data-video-id="${escapeHtml(vg.videoId)}" data-start-seconds="${Math.floor(seconds)}">
@@ -3194,7 +3196,7 @@
         }
 
         updateSubtitleMatchFocus(matchElement, subtitles[bestIdx], filepath, bestIdx);
-        renderSurroundingSubtitles(matchElement, subtitles, filepath, bestIdx);
+        renderSurroundingSubtitles(matchElement, subtitles, filepath, bestIdx, { behind: 0, ahead: 12 });
         scrollCurrentSurroundingSubtitleIntoView(matchElement);
       } catch (err) {
         console.error('주변 자막 로드 실패:', err);
