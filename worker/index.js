@@ -360,6 +360,7 @@ export default {
     if (url.pathname === '/api/search' && request.method === 'GET') {
       try {
         const question = url.searchParams.get('q');
+        const topK = Math.min(100, Math.max(5, parseInt(url.searchParams.get('topK') || '50', 10)));
         if (!question || !question.trim()) {
           return new Response(
             JSON.stringify({ error: 'q parameter is required' }),
@@ -367,7 +368,7 @@ export default {
           );
         }
 
-        const topChunks = (await searchChunks(env, question, 10))
+        const topChunks = (await searchChunks(env, question, topK))
           .filter(c => c.score > 0.01);
 
         return new Response(JSON.stringify({
