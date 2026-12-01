@@ -1737,6 +1737,16 @@
 
         const button = event.target.closest('.load-more-btn');
         if (button) {
+            if (button.dataset.idx !== undefined) {
+                // Semantic search: load surrounding by videoId + startSeconds
+                const matchEl = button.closest('.subtitle-match');
+                const videoId = matchEl?.dataset.videoId || '';
+                const startSeconds = Number.parseInt(matchEl?.dataset.startSeconds || '0', 10);
+                if (videoId) {
+                    loadSurroundingByTime(videoId, startSeconds, matchEl);
+                }
+                return;
+            }
             const filepath = button.dataset.filepath;
             const matchIndex = button.dataset.matchIndex;
             if (filepath && matchIndex !== undefined) {
@@ -2970,7 +2980,7 @@
       resultsContainer.setAttribute('aria-busy', 'true');
 
       try {
-        const resp = await fetch(`${AI_API_URL}/api/search?q=${encodeURIComponent(keyword)}&topK=50`, {
+        const resp = await fetch(`${AI_API_URL}/api/search?q=${encodeURIComponent(keyword)}&topK=100`, {
           headers: { 'Content-Type': 'application/json' }
         });
 
@@ -3002,7 +3012,7 @@
       }
     }
 
-    // 시맨틱 자막 검색 결과 렌더링 (기존 자막 검색 형식)
+    // 시맨틱 자막 검색 결과 렌더링 (기존 자막 검색 형식 + 무한 스크롤 + SRT 주변 자막)
     function displaySemanticResults(results, keyword) {
       const resultsElement = document.getElementById('results');
       const summaryElement = document.getElementById('summary');
@@ -3024,21 +3034,45 @@
       window.__semanticResultTexts = results.map(r => r.text || '');
       results.forEach((r, i) => {
         const title = normalizeDisplayText(r.videoTitle || '');
-        if (!videoGroups[title]) videoGroups[title] = { title, videoUrl: r.videoUrl, matches: [] };
+        if (!videoGroups[title]) {
+          const safeVideoId = sanitizeYouTubeVideoId((r.videoUrl || '').match(/v=([0-9A-Za-z_-]+)/)?.[1] || '');
+          videoGroups[title] = { title, videoUrl: r.videoUrl, videoId: safeVideoId, matches: [] };
+        }
         videoGroups[title].matches.push({ ...r, globalIdx: i });
       });
 
-      const totalMatches = results.length;
-      summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${Object.keys(videoGroups).length}개 비디오에서 ${totalMatches}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
+      currentResults = Object.values(videoGroups);
+      currentKeyword = keyword;
+      resultsPage = 0;
+      resultsElement.innerHTML = '';
 
-      let html = '';
-      let videoIdx = 0;
-      Object.values(videoGroups).forEach(vg => {
-        const safeVideoId = sanitizeYouTubeVideoId((vg.videoUrl || '').match(/v=([0-9A-Za-z_-]+)/)?.[1] || '');
-        const videoUrl = buildYouTubeWatchUrl(safeVideoId, 0);
+      if (resultsObserver) resultsObserver.disconnect();
+
+      const totalMatches = results.length;
+      summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${currentResults.length}개 비디오에서 ${totalMatches}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
+
+      resultsObserver = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting && (resultsPage * RESULTS_PER_PAGE) < currentResults.length) {
+          renderSemanticBatch();
+        }
+      }, { rootMargin: '200px' });
+
+      renderSemanticBatch();
+    }
+
+    // 시맨틱 결과 배치 렌더링 (무한 스크롤)
+    function renderSemanticBatch() {
+      const resultsElement = document.getElementById('results');
+      const startIndex = resultsPage * RESULTS_PER_PAGE;
+      const endIndex = Math.min(startIndex + RESULTS_PER_PAGE, currentResults.length);
+      const batch = currentResults.slice(startIndex, endIndex);
+
+      let batchHTML = '';
+      batch.forEach((vg, batchVideoIndex) => {
+        const videoUrl = buildYouTubeWatchUrl(vg.videoId, 0);
         const escapedTitle = escapeHtml(vg.title);
-        html += `
-          <div class="result-group" style="animation-delay: ${videoIdx * 0.1}s">
+        batchHTML += `
+          <div class="result-group" style="animation-delay: ${(batchVideoIndex % RESULTS_PER_PAGE) * 0.1}s">
             <a class="video-title" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer">
               <i class="fab fa-youtube"></i>
               ${escapedTitle}
@@ -3046,7 +3080,7 @@
             <div class="video-meta">
               <div class="video-meta-item">
                 <i class="fas fa-fingerprint"></i>
-                ${escapeHtml(safeVideoId || '')}
+                ${escapeHtml(vg.videoId || '')}
               </div>
               <div class="video-meta-item">
                 <i class="fas fa-chart-line"></i>
@@ -3066,11 +3100,11 @@
           const url = sanitizeExternalUrl(m.videoUrl + '&t=' + Math.floor(seconds));
           const previewText = escapeHtml((m.text || '').slice(0, 200));
           const needsExpand = (m.text || '').length > 200;
-          html += `
-              <li class="subtitle-match" data-idx="${m.globalIdx}">
+          batchHTML += `
+              <li class="subtitle-match" data-idx="${m.globalIdx}" data-video-id="${escapeHtml(vg.videoId)}" data-start-seconds="${Math.floor(seconds)}">
                 <div class="match-context" id="ctx-${m.globalIdx}">${previewText}${needsExpand ? '...' : ''}</div>
                 <div class="match-controls">
-                  <button class="inline-play-btn" data-video-id="${escapeHtml(safeVideoId)}" data-start-seconds="${Math.floor(seconds)}" data-video-title="${escapedTitle}">
+                  <button class="inline-play-btn" data-video-id="${escapeHtml(vg.videoId)}" data-start-seconds="${Math.floor(seconds)}" data-video-title="${escapedTitle}">
                     <i class="fas fa-play-circle"></i>
                     이 페이지 재생
                   </button>
@@ -3078,39 +3112,95 @@
                     <i class="fas fa-play"></i>
                     ${escapeHtml(timeStart)}
                   </a>
-                  ${needsExpand ? `<button class="load-more-btn" data-idx="${m.globalIdx}"><i class="fas fa-ellipsis-h"></i> 자막 더 보기</button>` : ''}
+                  <button class="load-more-btn" data-idx="${m.globalIdx}">
+                    <i class="fas fa-ellipsis-h"></i> 자막 더 보기
+                  </button>
                 </div>
                 <div class="surrounding-subtitles"></div>
               </li>
           `;
         });
 
-        html += `
+        batchHTML += `
             </ul>
           </div>
         `;
-        videoIdx++;
       });
 
-      resultsElement.innerHTML = html;
+      const oldTrigger = document.getElementById('load-more-trigger');
+      if (oldTrigger) oldTrigger.remove();
 
-      // Expand/collapse
-      resultsElement.querySelectorAll('.load-more-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.idx, 10);
-          const ctxEl = document.getElementById(`ctx-${idx}`);
-          const full = (window.__semanticResultTexts || [])[idx] || '';
-          if (ctxEl.dataset.expanded === 'true') {
-            ctxEl.textContent = full.slice(0, 200) + '...';
-            ctxEl.dataset.expanded = 'false';
-            btn.innerHTML = '<i class="fas fa-ellipsis-h"></i> 자막 더 보기';
-          } else {
-            ctxEl.textContent = full;
-            ctxEl.dataset.expanded = 'true';
-            btn.innerHTML = '<i class="fas fa-chevron-up"></i> 접기';
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = batchHTML;
+      while (tempDiv.firstChild) {
+        resultsElement.appendChild(tempDiv.firstChild);
+      }
+
+      resultsPage++;
+
+      if ((resultsPage * RESULTS_PER_PAGE) < currentResults.length) {
+        const trigger = document.createElement('div');
+        trigger.id = 'load-more-trigger';
+        trigger.style.height = '50px';
+        trigger.style.display = 'flex';
+        trigger.style.alignItems = 'center';
+        trigger.style.justifyContent = 'center';
+        trigger.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 결과를 더 불러오는 중...';
+        resultsElement.appendChild(trigger);
+        if (resultsObserver) {
+          resultsObserver.observe(trigger);
+        }
+      }
+    }
+
+    // SRT 파일에서 타임스탬프로 주변 자막 로드
+    async function loadSurroundingByTime(videoId, startSeconds, matchElement) {
+      const surroundingDiv = matchElement?.querySelector('.surrounding-subtitles');
+      if (!matchElement || !surroundingDiv) return;
+
+      if (surroundingDiv.dataset.expanded === 'true') {
+        collapseSurroundingSubtitles(matchElement);
+        return;
+      }
+
+      setSurroundingButtonState(matchElement, 'loading');
+      surroundingDiv.innerHTML = '';
+      surroundingDiv.style.display = 'block';
+
+      try {
+        // Find subtitle filepath from mappingData
+        let filepath = null;
+        if (mappingData?.videos) {
+          for (const v of mappingData.videos) {
+            if (v.id === videoId && v.subtitles?.length > 0) {
+              filepath = normalizeSubtitlePath(v.subtitles[0].filepath);
+              break;
+            }
           }
-        });
-      });
+        }
+        if (!filepath) throw new Error('자막 파일을 찾을 수 없습니다');
+
+        const subtitles = await getParsedSubtitles(filepath);
+        if (!subtitles || subtitles.length === 0) throw new Error('자막 로드 실패');
+
+        // Find closest subtitle index by start time
+        let bestIdx = 0;
+        let bestDiff = Infinity;
+        for (let i = 0; i < subtitles.length; i++) {
+          const t = subtitles[i].time.split(' --> ')[0];
+          const s = convertTimeToSeconds(t);
+          const diff = Math.abs(s - startSeconds);
+          if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+        }
+
+        updateSubtitleMatchFocus(matchElement, subtitles[bestIdx], filepath, bestIdx);
+        renderSurroundingSubtitles(matchElement, subtitles, filepath, bestIdx);
+        scrollCurrentSurroundingSubtitleIntoView(matchElement);
+      } catch (err) {
+        console.error('주변 자막 로드 실패:', err);
+        surroundingDiv.innerHTML = '<p style="color: var(--primary-dark);">주변 자막을 불러오는 데 실패했습니다.</p>';
+        setSurroundingButtonState(matchElement, 'error');
+      }
     }
 
     // AI Q&A 검색 실행 함수

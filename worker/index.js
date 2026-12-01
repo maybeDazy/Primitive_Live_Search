@@ -360,7 +360,7 @@ export default {
     if (url.pathname === '/api/search' && request.method === 'GET') {
       try {
         const question = url.searchParams.get('q');
-        const topK = Math.min(100, Math.max(5, parseInt(url.searchParams.get('topK') || '50', 10)));
+        const topK = Math.min(200, Math.max(5, parseInt(url.searchParams.get('topK') || '100', 10)));
         if (!question || !question.trim()) {
           return new Response(
             JSON.stringify({ error: 'q parameter is required' }),
