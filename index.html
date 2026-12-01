@@ -587,30 +587,33 @@
     .partner-links-list {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      align-items: baseline;
+      gap: 2px 0;
     }
 
     .partner-link-anchor {
-      padding: 5px 10px;
+      padding: 2px 0;
       font-size: 0.76rem;
       color: var(--ink-2);
-      background: transparent;
-      border: 1px solid var(--line);
-      border-radius: 999px;
       text-decoration: none;
-      transition: var(--transition);
+      transition: color 0.15s ease;
+    }
+
+    .partner-link-anchor + .partner-link-anchor::before {
+      content: '·';
+      margin: 0 8px;
+      color: var(--ink-3);
     }
 
     .partner-link-anchor:hover {
       color: var(--accent);
-      border-color: var(--accent);
-      background: var(--surface);
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
 
     .partner-link-anchor.active {
-      color: var(--surface);
-      background: var(--ink);
-      border-color: var(--ink);
+      color: var(--accent);
+      font-weight: 700;
     }
 
     .partner-inline-link {
@@ -797,7 +800,7 @@
       background: var(--surface);
       border: 1px solid var(--line-strong);
       border-radius: var(--radius-l);
-      box-shadow: 0 24px 64px -22px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 16px 36px -22px rgba(0, 0, 0, 0.5);
       opacity: 0;
       transform: translateY(12px);
       transition: opacity 0.22s ease, transform 0.22s ease;
@@ -3080,7 +3083,7 @@
             <div>
               <a href="${href}" target="_blank" rel="noopener noreferrer" style="display: flex; align-items: center; gap: 6px;">
                 <i class="fab fa-youtube"></i> ${escapeHtml(normalizeDisplayText(src.videoTitle || ''))}
-                ${src.startTime ? `<span class="chat-source-time">▶ ${escapeHtml(src.startTime)}</span>` : ''}
+                ${src.startTime ? `<span class="chat-source-time">${escapeHtml(src.startTime)}</span>` : ''}
               </a>
               <div class="chat-source-preview">${escapeHtml((src.text || '').slice(0, 120))}...</div>
             </div>
