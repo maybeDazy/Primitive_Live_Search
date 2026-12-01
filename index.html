@@ -2970,7 +2970,7 @@
       resultsContainer.setAttribute('aria-busy', 'true');
 
       try {
-        const resp = await fetch(`${AI_API_URL}/api/search?q=${encodeURIComponent(keyword)}`, {
+        const resp = await fetch(`${AI_API_URL}/api/search?q=${encodeURIComponent(keyword)}&topK=50`, {
           headers: { 'Content-Type': 'application/json' }
         });
 
@@ -3002,7 +3002,7 @@
       }
     }
 
-    // 시맨틱 자막 검색 결과 렌더링
+    // 시맨틱 자막 검색 결과 렌더링 (기존 자막 검색 형식)
     function displaySemanticResults(results, keyword) {
       const resultsElement = document.getElementById('results');
       const summaryElement = document.getElementById('summary');
@@ -3019,51 +3019,82 @@
         return;
       }
 
-      summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${results.length}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
-
-      // Store full texts for expand/collapse (avoid HTML attribute escaping issues)
+      // Group by video
+      const videoGroups = {};
       window.__semanticResultTexts = results.map(r => r.text || '');
+      results.forEach((r, i) => {
+        const title = normalizeDisplayText(r.videoTitle || '');
+        if (!videoGroups[title]) videoGroups[title] = { title, videoUrl: r.videoUrl, matches: [] };
+        videoGroups[title].matches.push({ ...r, globalIdx: i });
+      });
+
+      const totalMatches = results.length;
+      summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${Object.keys(videoGroups).length}개 비디오에서 ${totalMatches}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
 
       let html = '';
-      results.forEach((r, i) => {
-        const url = sanitizeExternalUrl(r.videoUrl + '&t=' + (r.startSeconds ? Math.floor(r.startSeconds) : 0));
-        const previewText = escapeHtml((r.text || '').slice(0, 200));
-        const needsExpand = (r.text || '').length > 200;
+      let videoIdx = 0;
+      Object.values(videoGroups).forEach(vg => {
+        const safeVideoId = sanitizeYouTubeVideoId((vg.videoUrl || '').match(/v=([0-9A-Za-z_-]+)/)?.[1] || '');
+        const videoUrl = buildYouTubeWatchUrl(safeVideoId, 0);
+        const escapedTitle = escapeHtml(vg.title);
         html += `
-          <div class="result-group" style="animation-delay: ${i * 0.05}s">
-            <a class="video-title" href="${url}" target="_blank" rel="noopener noreferrer">
+          <div class="result-group" style="animation-delay: ${videoIdx * 0.1}s">
+            <a class="video-title" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer">
               <i class="fab fa-youtube"></i>
-              ${escapeHtml(normalizeDisplayText(r.videoTitle || ''))}
+              ${escapedTitle}
             </a>
             <div class="video-meta">
               <div class="video-meta-item">
-                <i class="fas fa-clock"></i>
-                ${escapeHtml(r.startTime || '')}
+                <i class="fas fa-fingerprint"></i>
+                ${escapeHtml(safeVideoId || '')}
               </div>
               <div class="video-meta-item">
                 <i class="fas fa-chart-line"></i>
-                유사도 ${Math.round((r.score || 0) * 100)}%
+                유사도 ${Math.round((vg.matches[0].score || 0) * 100)}%
+              </div>
+              <div class="video-meta-item">
+                <i class="fas fa-closed-captioning"></i>
+                ${vg.matches.length}개 자막에서
               </div>
             </div>
             <ul class="subtitle-matches">
-              <li class="subtitle-match">
-                <div class="match-context" id="ctx-${i}">${previewText}${needsExpand ? '...' : ''}</div>
-                ${needsExpand ? `<button class="load-more-btn" data-idx="${i}" style="margin-top:6px;"><i class="fas fa-ellipsis-h"></i> 자막 더 보기</button>` : ''}
+        `;
+
+        vg.matches.forEach(m => {
+          const timeStart = m.startTime || '00:00:00';
+          const seconds = m.startSeconds || 0;
+          const url = sanitizeExternalUrl(m.videoUrl + '&t=' + Math.floor(seconds));
+          const previewText = escapeHtml((m.text || '').slice(0, 200));
+          const needsExpand = (m.text || '').length > 200;
+          html += `
+              <li class="subtitle-match" data-idx="${m.globalIdx}">
+                <div class="match-context" id="ctx-${m.globalIdx}">${previewText}${needsExpand ? '...' : ''}</div>
                 <div class="match-controls">
+                  <button class="inline-play-btn" data-video-id="${escapeHtml(safeVideoId)}" data-start-seconds="${Math.floor(seconds)}" data-video-title="${escapedTitle}">
+                    <i class="fas fa-play-circle"></i>
+                    이 페이지 재생
+                  </button>
                   <a href="${url}" target="_blank" rel="noopener noreferrer" class="match-time">
                     <i class="fas fa-play"></i>
-                    ${escapeHtml(r.startTime || '')}
+                    ${escapeHtml(timeStart)}
                   </a>
+                  ${needsExpand ? `<button class="load-more-btn" data-idx="${m.globalIdx}"><i class="fas fa-ellipsis-h"></i> 자막 더 보기</button>` : ''}
                 </div>
+                <div class="surrounding-subtitles"></div>
               </li>
+          `;
+        });
+
+        html += `
             </ul>
           </div>
         `;
+        videoIdx++;
       });
 
       resultsElement.innerHTML = html;
 
-      // Expand/collapse surrounding context
+      // Expand/collapse
       resultsElement.querySelectorAll('.load-more-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const idx = parseInt(btn.dataset.idx, 10);
