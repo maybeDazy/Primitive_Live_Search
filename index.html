@@ -38,7 +38,7 @@
       --surface-2: #221f1b;
       --ink: #ece6da;
       --ink-2: #b3ac9e;
-      --ink-3: #827b6d;
+      --ink-3: #948d7e;
       --line: #2c2823;
       --line-strong: #3a352e;
       --accent: #e07a4d;
@@ -530,6 +530,29 @@
       font-weight: 600;
     }
 
+    .empty-hint {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 26px 24px;
+      background: var(--surface);
+      border: 1px dashed var(--line-strong);
+      border-radius: var(--radius-l);
+    }
+
+    .empty-hint-title {
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+
+    .empty-hint-examples {
+      font-size: 0.82rem;
+      color: var(--ink-3);
+      line-height: 1.6;
+    }
+
     .no-results,
     .load-error {
       display: flex;
@@ -726,8 +749,9 @@
 
     /* ---------- Update log ---------- */
     .update-log {
-      margin-top: 52px;
-      padding-top: 18px;
+      max-width: var(--maxw);
+      margin: 56px auto 0;
+      padding: 18px 24px 0;
       border-top: 1px solid var(--line);
       font-size: 0.8rem;
       color: var(--ink-3);
@@ -990,6 +1014,10 @@
 
       .update-item { flex-direction: column; gap: 2px; }
       .update-date { flex: none; }
+
+      .update-log { padding-left: 16px; padding-right: 16px; }
+
+      .empty-hint { padding: 20px 18px; }
     }
 
     @media (max-width: 390px) {
@@ -1059,7 +1087,12 @@
     <div id="results-container" class="results-container" aria-live="polite">
       <div id="summary" class="summary"></div>
       <div id="partner-links" class="partner-links"></div>
-      <div id="results"></div>
+      <div id="results">
+        <div class="empty-hint">
+          <p class="empty-hint-title">영상에서 들은 표현을 그대로 검색해 보세요</p>
+          <p class="empty-hint-examples">리놀레산 · 계란 콜레스테롤 · 종자 신청 기간 · 방목 소고기</p>
+        </div>
+      </div>
     </div>
   </div>
 
