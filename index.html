@@ -145,7 +145,6 @@
       color: var(--ink-3);
       padding: 10px 0;
       border-top: 1px solid var(--line);
-      border-bottom: 1px solid var(--line);
       margin-bottom: 28px;
     }
 
@@ -268,34 +267,6 @@
       transform: none;
     }
 
-    .options {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 16px;
-    }
-
-    .option-group { display: flex; }
-
-    .custom-select select {
-      appearance: none;
-      -webkit-appearance: none;
-      padding: 9px 34px 9px 14px;
-      font-family: var(--font-body);
-      font-size: 0.82rem;
-      color: var(--ink-2);
-      background-color: var(--surface-2);
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8478' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 13px center;
-      border: 1px solid var(--line);
-      border-radius: var(--radius-s);
-      cursor: pointer;
-      transition: var(--transition);
-    }
-
-    .custom-select select:hover { border-color: var(--line-strong); color: var(--ink); }
-
     .status {
       display: flex;
       align-items: center;
@@ -409,7 +380,7 @@
     .video-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px 16px;
+      gap: 4px 0;
       margin-bottom: 14px;
       font-size: 0.76rem;
       color: var(--ink-3);
@@ -419,10 +390,13 @@
     .video-meta-item {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
     }
 
-    .video-meta-item i { color: var(--ink-3); }
+    .video-meta-item + .video-meta-item::before {
+      content: '·';
+      margin: 0 8px;
+      color: var(--ink-3);
+    }
 
     .subtitle-matches {
       list-style: none;
@@ -560,10 +534,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding: 26px 24px;
-      background: var(--surface);
-      border: 1px dashed var(--line-strong);
-      border-radius: var(--radius-l);
+      padding: 4px 2px 10px;
     }
 
     .empty-hint-title {
@@ -1041,7 +1012,7 @@
 
       .update-log { padding-left: 16px; padding-right: 16px; }
 
-      .empty-hint { padding: 20px 18px; }
+      .empty-hint { padding: 2px 0 8px; }
     }
 
     @media (max-width: 390px) {
@@ -1087,16 +1058,7 @@
           검색
         </button>
       </form>
-      
-      <div class="options">
-        <div class="option-group">
-          <div class="custom-select">
-            <select id="language-filter" name="language-filter" aria-label="언어 필터">
-            </select>
-          </div>
-        </div>
-      </div>
-      
+
       <div id="status" class="status" role="status" aria-live="polite"></div>
       <div id="ai-disclaimer" class="ai-disclaimer" style="display: none;">
         <i class="fas fa-info-circle"></i> AI 답변은 자막 데이터를 기반으로 생성되며, 부정확할 수 있습니다.
@@ -1439,17 +1401,14 @@
           tab.setAttribute('aria-selected', 'true');
           currentSearchMode = tab.dataset.mode;
           
-          const languageFilter = document.getElementById('language-filter').closest('.option-group');
           const aiDisclaimer = document.getElementById('ai-disclaimer');
           if (currentSearchMode === 'ai') {
-            languageFilter.style.display = 'none';
             aiDisclaimer.style.display = 'block';
             document.getElementById('search-input').placeholder = 'AI에게 질문하세요 (예: 종자 신청 기간은?)';
             loadAIDataset().catch((error) => {
               console.warn('AI Q&A 데이터 사전 로드 실패:', error);
             });
           } else {
-            languageFilter.style.display = 'flex';
             aiDisclaimer.style.display = 'none';
             document.getElementById('search-input').placeholder = '자막 내용에서 검색어를 입력하세요';
           }
@@ -2362,7 +2321,6 @@
 
         if (mappingRes.ok) {
           mappingData = await mappingRes.json();
-          updateLanguageOptions();
         }
 
         statusElement.classList.remove('loading');
@@ -2389,58 +2347,6 @@
       return [];
     }
 
-    // 언어 필터 옵션 업데이트
-    function updateLanguageOptions() {
-      if (!mappingData) return;
-
-      const languageSet = new Set();
-
-      // 모든 비디오의 자막에서 사용된 언어 수집
-      mappingData.videos.forEach(video => {
-        video.subtitles.forEach(subtitle => {
-          languageSet.add(subtitle.language);
-        });
-      });
-
-      // 언어 선택 드롭다운 업데이트
-      const languageFilter = document.getElementById('language-filter');
-      const currentLangValue = languageFilter.value; // 현재 선택된 값 저장 (초기에는 없을 수 있음)
-
-      // 기존 옵션 초기화
-      languageFilter.innerHTML = '';
-
-      const sortedLangs = Array.from(languageSet).sort();
-
-      const allOption = document.createElement('option');
-      allOption.value = 'all';
-      allOption.textContent = '전체 언어';
-      languageFilter.appendChild(allOption);
-
-      // 언어 옵션 추가
-      sortedLangs.forEach(lang => {
-        const option = document.createElement('option');
-        option.value = lang;
-        option.textContent = getLanguageName(lang);
-        languageFilter.appendChild(option);
-      });
-
-      // 선택 상태 복원 또는 첫 번째 언어 선택
-      if (sortedLangs.length > 0) {
-        // currentLangValue가 sortedLangs 안에 있는지 확인하고 설정
-        if (currentLangValue === 'all' || (currentLangValue && sortedLangs.includes(currentLangValue))) {
-          languageFilter.value = currentLangValue;
-        } else {
-          languageFilter.value = 'all';
-        }
-      } else {
-         // 사용 가능한 언어가 없을 경우 처리
-         const option = document.createElement('option');
-         option.textContent = "사용 가능 언어 없음";
-         option.disabled = true;
-         languageFilter.appendChild(option);
-      }
-    }
-    
     // 언어 코드를 언어 이름으로 변환
     function getLanguageName(langCode) {
       const languageNames = {
@@ -2617,18 +2523,9 @@
               ${escapedTitle}
             </a>
             <div class="video-meta">
-              <div class="video-meta-item">
-                <i class="fas fa-fingerprint"></i>
-                ${escapeHtml(vg.videoId || '')}
-              </div>
-              <div class="video-meta-item">
-                <i class="fas fa-chart-line"></i>
-                유사도 ${Math.round((vg.matches[0].score || 0) * 100)}%
-              </div>
-              <div class="video-meta-item">
-                <i class="fas fa-closed-captioning"></i>
-                ${vg.matches.length}개 자막에서
-              </div>
+              <span class="video-meta-item">${escapeHtml(vg.videoId || '')}</span>
+              <span class="video-meta-item">유사도 ${Math.round((vg.matches[0].score || 0) * 100)}%</span>
+              <span class="video-meta-item">${vg.matches.length}개 자막</span>
             </div>
             <ul class="subtitle-matches">
         `;
@@ -3126,18 +3023,9 @@
               ${escapedVideoTitle}
             </a>
             <div class="video-meta">
-              <div class="video-meta-item">
-                <i class="fas fa-fingerprint"></i>
-                ${escapedVideoId}
-              </div>
-              <div class="video-meta-item">
-                <i class="fas fa-language"></i>
-                ${escapedLanguageName}
-              </div>
-              <div class="video-meta-item">
-                <i class="fas fa-closed-captioning"></i>
-                ${result.matches.length}개 자막에서
-              </div>
+              <span class="video-meta-item">${escapedVideoId}</span>
+              <span class="video-meta-item">${escapedLanguageName}</span>
+              <span class="video-meta-item">${result.matches.length}개 자막</span>
             </div>
             <ul class="subtitle-matches">
         `;
