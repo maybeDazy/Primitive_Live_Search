@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-11-30T17:54:40.272Z",
-  "totalVideos": 449,
-  "totalSubtitles": 450,
+  "updatedAt": "2026-12-08T12:32:12.468Z",
+  "totalVideos": 450,
+  "totalSubtitles": 451,
   "videos": [
     {
       "id": "Ls3ijHllBew",
@@ -5388,6 +5388,18 @@
           "language": "ko",
           "language_name": "한국어",
           "filepath": "./subtitles/456.srt"
+        }
+      ]
+    },
+    {
+      "id": "vPjAO5kSgbc",
+      "title": "26/11/30 선순환의 수레바퀴를 굴리려면? - 키토제닉/전래식단/재생농업 Q&A",
+      "subtitles": [
+        {
+          "filename": "457.srt",
+          "language": "ko",
+          "language_name": "한국어",
+          "filepath": "./subtitles/457.srt"
         }
       ]
     }
