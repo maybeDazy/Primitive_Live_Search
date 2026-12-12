@@ -447,7 +447,8 @@
 
     .inline-play-btn,
     .load-more-btn,
-    .match-time {
+    .match-time,
+    .copy-link-btn {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -468,7 +469,8 @@
 
     .inline-play-btn:hover,
     .load-more-btn:hover,
-    .match-time:hover {
+    .match-time:hover,
+    .copy-link-btn:hover {
       color: var(--ink);
       background: var(--surface-2);
       border-color: var(--ink);
@@ -484,6 +486,57 @@
       background: var(--accent);
       border-color: var(--accent);
       color: var(--accent-ink);
+    }
+
+    .copy-link-btn.is-copied {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .answer-cite {
+      color: var(--accent);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      text-decoration: none;
+      padding: 0 1px;
+    }
+
+    .answer-cite:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+    .answer-evidence {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      font-size: 0.74rem;
+      color: var(--ink-3);
+    }
+
+    .answer-evidence-label {
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-right: 2px;
+    }
+
+    .answer-evidence-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      color: var(--ink-2);
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      text-decoration: none;
+      font-variant-numeric: tabular-nums;
+      transition: var(--transition);
+    }
+
+    .answer-evidence-chip:hover {
+      color: var(--accent);
+      border-color: var(--accent);
     }
 
     .surrounding-subtitles {
@@ -548,6 +601,44 @@
       font-size: 0.82rem;
       color: var(--ink-3);
       line-height: 1.6;
+    }
+
+    .hint-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .hint-chip {
+      padding: 5px 11px;
+      font-family: var(--font-body);
+      font-size: 0.78rem;
+      color: var(--ink-2);
+      background: transparent;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+
+    .hint-chip:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .empty-hint-kbd {
+      font-size: 0.74rem;
+      color: var(--ink-3);
+    }
+
+    .empty-hint-kbd kbd {
+      font-family: var(--font-body);
+      font-size: 0.72rem;
+      padding: 1px 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--surface-2);
     }
 
     .no-results,
@@ -1076,7 +1167,15 @@
       <div id="results">
         <div class="empty-hint">
           <p class="empty-hint-title">영상에서 들은 표현을 그대로 검색해 보세요</p>
-          <p class="empty-hint-examples">리놀레산 · 계란 콜레스테롤 · 종자 신청 기간 · 방목 소고기</p>
+          <div class="hint-chips">
+            <button class="hint-chip" type="button" data-query="리놀레산">리놀레산</button>
+            <button class="hint-chip" type="button" data-query="계란 콜레스테롤">계란 콜레스테롤</button>
+            <button class="hint-chip" type="button" data-query="종자 신청 기간">종자 신청 기간</button>
+            <button class="hint-chip" type="button" data-query="방목 소고기">방목 소고기</button>
+            <button class="hint-chip" type="button" data-query="키토제닉">키토제닉</button>
+            <button class="hint-chip" type="button" data-query="재생농업">재생농업</button>
+          </div>
+          <p class="empty-hint-kbd"><kbd>/</kbd> 키로 검색창에 바로 입력할 수 있습니다.</p>
         </div>
       </div>
     </div>
@@ -1211,6 +1310,7 @@
     let pendingStatusTimer = null;
     let pendingStatusMessage = null;
     let pendingStatusIconClass = '';
+    let isRestoringUrl = false;
 
     // partnersUrl에 실제 제휴/외부 링크를 넣으면 기본 검색 URL 대신 해당 링크로 이동합니다.
     const PARTNER_LINK_ITEMS = [
@@ -1442,12 +1542,64 @@
         performSearch();
       });
 
+      // "/" 단축키: 검색창 포커스
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+        const target = event.target;
+        const tag = (target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable) return;
+        event.preventDefault();
+        document.getElementById('search-input').focus();
+      });
+
+      // 공유 링크로 들어온 경우 검색/플레이어 복원
+      const initialParams = getUrlParams();
+      if (initialParams.mode === 'ai') {
+        document.querySelector('.search-tab[data-mode="ai"]')?.click();
+      }
+      if (initialParams.q) {
+        isRestoringUrl = true;
+        document.getElementById('search-input').value = initialParams.q;
+        performSearch().finally(() => {
+          isRestoringUrl = false;
+        });
+      }
+
       document.getElementById('inline-player-close').addEventListener('click', () => {
         closeInlinePlayer();
       });
 
       // 결과 영역 클릭 이벤트 리스너 (이벤트 위임)
       document.getElementById('results').addEventListener('click', (event) => {
+        const hintChip = event.target.closest('.hint-chip');
+        if (hintChip) {
+          const input = document.getElementById('search-input');
+          input.value = hintChip.dataset.query || '';
+          performSearch();
+          return;
+        }
+
+        const copyButton = event.target.closest('.copy-link-btn');
+        if (copyButton) {
+          const videoId = copyButton.dataset.videoId || '';
+          const startSeconds = Number.parseInt(copyButton.dataset.startSeconds || '0', 10);
+          const shareUrl = buildShareUrl(videoId, startSeconds, currentKeyword);
+          if (!copyButton.dataset.originalHtml) {
+            copyButton.dataset.originalHtml = copyButton.innerHTML;
+          }
+          copyTextToClipboard(shareUrl).then((ok) => {
+            copyButton.classList.toggle('is-copied', ok);
+            copyButton.innerHTML = ok
+              ? '<i class="fas fa-check"></i> 복사됨'
+              : '<i class="fas fa-exclamation-circle"></i> 복사 실패';
+            setTimeout(() => {
+              copyButton.innerHTML = copyButton.dataset.originalHtml;
+              copyButton.classList.remove('is-copied');
+            }, 1800);
+          });
+          return;
+        }
+
         const inlinePlayButton = event.target.closest('.inline-play-btn');
         if (inlinePlayButton) {
             const videoId = inlinePlayButton.dataset.videoId;
@@ -2334,6 +2486,8 @@
 
         setStatus(statusMsg, 'fas fa-check-circle');
 
+        if (mappingData) maybeOpenDeepLinkPlayer();
+
       } catch (error) {
         console.error('데이터 로드 실패:', error);
         statusElement.innerHTML = `
@@ -2387,6 +2541,80 @@
     }
     
     // 검색 실행 함수
+    // ---- 공유 링크 ----
+    function getUrlParams() {
+      const params = new URLSearchParams(window.location.search);
+      return {
+        q: params.get('q') || '',
+        mode: params.get('mode') || '',
+        v: params.get('v') || '',
+        t: Number.parseInt(params.get('t') || '0', 10) || 0
+      };
+    }
+
+    function syncSearchUrl(keyword, mode) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('q', keyword);
+      if (mode && mode !== 'subtitle') {
+        url.searchParams.set('mode', mode);
+      } else {
+        url.searchParams.delete('mode');
+      }
+      if (!isRestoringUrl) {
+        url.searchParams.delete('v');
+        url.searchParams.delete('t');
+      }
+      history.replaceState(null, '', url);
+    }
+
+    function buildShareUrl(videoId, seconds, keyword) {
+      const url = new URL(window.location.origin + window.location.pathname);
+      if (keyword) url.searchParams.set('q', keyword);
+      if (videoId) url.searchParams.set('v', videoId);
+      url.searchParams.set('t', String(Math.max(0, Math.floor(seconds || 0))));
+      return url.toString();
+    }
+
+    async function copyTextToClipboard(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch {}
+
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand('copy');
+        textarea.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    function maybeOpenDeepLinkPlayer() {
+      const params = getUrlParams();
+      if (!params.v) return;
+
+      const videoId = sanitizeYouTubeVideoId(params.v);
+      if (!videoId) return;
+
+      let title = '';
+      if (mappingData?.videos) {
+        const found = mappingData.videos.find(video => video.id === videoId);
+        if (found) title = normalizeDisplayText(found.title || '');
+      }
+
+      playInlineVideo(videoId, params.t, title);
+    }
+
     async function performSearch() {
       const searchToken = ++activeSearchToken;
       const searchInput = document.getElementById('search-input');
@@ -2400,6 +2628,8 @@
       }
 
       searchButton.disabled = true;
+      syncSearchUrl(keyword, currentSearchMode);
+      currentKeyword = keyword;
 
       if (currentSearchMode === 'ai') {
         await performAISearch(keyword, searchToken);
@@ -2555,6 +2785,9 @@
                   <button class="load-more-btn" data-idx="${m.globalIdx}">
                     <i class="fas fa-ellipsis-h"></i> 자막 더 보기
                   </button>
+                  <button class="copy-link-btn" type="button" data-video-id="${escapeHtml(vg.videoId)}" data-start-seconds="${Math.floor(seconds)}">
+                    <i class="fas fa-link"></i> 링크 복사
+                  </button>
                 </div>
                 <div class="surrounding-subtitles"></div>
               </li>
@@ -2676,6 +2909,7 @@
       const answerEl = document.getElementById('ai-answer');
       let fullAnswer = '';
       let sourcesData = null;
+      let answerFinalized = false;
 
       try {
         const resp = await fetch(`${AI_API_URL}/api/ask`, {
@@ -2721,6 +2955,8 @@
                     sourcesData = parsed;
                   } else if (currentEvent === 'done') {
                     answerEl.classList.remove('streaming');
+                    answerFinalized = true;
+                    renderAnswerWithEvidence(answerEl, fullAnswer, sourcesData);
                     if (sourcesData && sourcesData.length > 0) {
                       renderChatSources(sourcesData);
                     }
@@ -2735,6 +2971,12 @@
               }
             }
           }
+        }
+
+        if (!answerFinalized && fullAnswer && searchToken === activeSearchToken) {
+          answerEl.classList.remove('streaming');
+          renderAnswerWithEvidence(answerEl, fullAnswer, sourcesData);
+          if (sourcesData && sourcesData.length > 0) renderChatSources(sourcesData);
         }
       } catch (error) {
         console.error('AI Q&A API 호출 실패:', error);
@@ -2752,6 +2994,34 @@
       if (searchToken === activeSearchToken) {
         setStatus('검색 완료', 'fas fa-check-circle');
         resultsContainer.setAttribute('aria-busy', 'false');
+      }
+    }
+
+    // AI 답변의 [n] 인용을 출처 링크로 바꾸고 근거 구간 칩을 붙임
+    function renderAnswerWithEvidence(answerEl, answerText, sources) {
+      if (!answerEl) return;
+
+      const escaped = escapeHtml(answerText || '');
+      const linked = escaped.replace(/\[(\d{1,2})\]/g, (match, num) => {
+        const src = sources && sources[Number.parseInt(num, 10) - 1];
+        if (!src) return match;
+
+        const href = sanitizeExternalUrl(src.videoUrl + '&t=' + Math.floor(src.startSeconds || 0));
+        const title = escapeHtml(normalizeDisplayText(src.videoTitle || ''));
+        const time = escapeHtml(src.startTime || '');
+        return `<a class="answer-cite" href="${href}" target="_blank" rel="noopener noreferrer" title="${title} ${time}">${match}</a>`;
+      });
+
+      answerEl.innerHTML = linked;
+
+      if (sources && sources.length > 0) {
+        const evidence = document.createElement('div');
+        evidence.className = 'answer-evidence';
+        evidence.innerHTML = '<span class="answer-evidence-label">근거</span>' + sources.map((src, i) => {
+          const href = sanitizeExternalUrl(src.videoUrl + '&t=' + Math.floor(src.startSeconds || 0));
+          return `<a class="answer-evidence-chip" href="${href}" target="_blank" rel="noopener noreferrer">${i + 1} · ${escapeHtml(src.startTime || '')}</a>`;
+        }).join('');
+        answerEl.appendChild(evidence);
       }
     }
 
