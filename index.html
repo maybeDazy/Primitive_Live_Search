@@ -1311,6 +1311,8 @@
     let pendingStatusMessage = null;
     let pendingStatusIconClass = '';
     let isRestoringUrl = false;
+    let fulltextCorpus = null;
+    let fulltextCorpusPromise = null;
 
     // partnersUrl에 실제 제휴/외부 링크를 넣으면 기본 검색 URL 대신 해당 링크로 이동합니다.
     const PARTNER_LINK_ITEMS = [
@@ -2615,6 +2617,139 @@
       playInlineVideo(videoId, params.t, title);
     }
 
+    function formatSecondsToHMS(totalSec) {
+      const secInt = Math.max(0, Math.floor(totalSec || 0));
+      const h = String(Math.floor(secInt / 3600)).padStart(2, '0');
+      const m = String(Math.floor((secInt % 3600) / 60)).padStart(2, '0');
+      const s = String(secInt % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    // 전체 자막 검색 코퍼스 (빌드 시 생성된 모든 자막 큐 텍스트)
+    function loadFulltextCorpus() {
+      if (fulltextCorpus) return Promise.resolve(fulltextCorpus);
+      if (fulltextCorpusPromise) return fulltextCorpusPromise;
+
+      fulltextCorpusPromise = (async () => {
+        const version = encodeURIComponent(mappingData?.updatedAt || '1');
+        const resp = await fetch(`./subtitles/search_corpus.txt?v=${version}`);
+        if (!resp.ok) throw new Error(`자막 데이터 오류: ${resp.status}`);
+        const raw = await resp.text();
+
+        const videos = [];
+        const starts = [];
+        const texts = [];
+        const videoIdxs = [];
+        let currentVideo = -1;
+        let pos = 0;
+        const len = raw.length;
+
+        while (pos < len) {
+          let nl = raw.indexOf('\n', pos);
+          if (nl === -1) nl = len;
+          if (nl > pos) {
+            const line = raw.slice(pos, nl);
+            if (line.charCodeAt(0) === 86 && line.charCodeAt(1) === 9) {
+              const secondTab = line.indexOf('\t', 2);
+              const thirdTab = secondTab > 0 ? line.indexOf('\t', secondTab + 1) : -1;
+              if (secondTab > 0 && thirdTab > 0) {
+                videos.push({
+                  id: line.slice(2, secondTab),
+                  title: line.slice(secondTab + 1, thirdTab),
+                  url: line.slice(thirdTab + 1)
+                });
+                currentVideo = videos.length - 1;
+              }
+            } else if (currentVideo >= 0) {
+              const tab = line.indexOf('\t');
+              if (tab > 0) {
+                starts.push(Number(line.slice(0, tab)) || 0);
+                texts.push(line.slice(tab + 1));
+                videoIdxs.push(currentVideo);
+              }
+            }
+          }
+          pos = nl + 1;
+        }
+
+        const n = texts.length;
+        const offsets = new Uint32Array(n);
+        const parts = new Array(n);
+        let offset = 0;
+        for (let i = 0; i < n; i++) {
+          offsets[i] = offset;
+          const normalized = texts[i].toLowerCase().replace(/\s+/g, '');
+          parts[i] = normalized;
+          offset += normalized.length + 1;
+        }
+
+        fulltextCorpus = {
+          videos,
+          starts: Float32Array.from(starts),
+          texts,
+          videoIdxs: Uint16Array.from(videoIdxs),
+          offsets,
+          normBlob: parts.join('\n')
+        };
+        return fulltextCorpus;
+      })().catch((error) => {
+        fulltextCorpusPromise = null;
+        throw error;
+      });
+
+      return fulltextCorpusPromise;
+    }
+
+    function searchFulltextCorpus(corpus, keyword) {
+      const query = String(keyword || '').toLowerCase().replace(/\s+/g, '');
+      if (!query || !corpus?.normBlob) return [];
+
+      const { videos, starts, texts, videoIdxs, offsets, normBlob } = corpus;
+      const n = offsets.length;
+      const hitIdxs = new Set();
+      let from = 0;
+
+      while (true) {
+        const pos = normBlob.indexOf(query, from);
+        if (pos === -1) break;
+
+        let lo = 0;
+        let hi = n - 1;
+        let idx = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (offsets[mid] <= pos) {
+            idx = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        if (idx >= 0) hitIdxs.add(idx);
+        from = pos + query.length;
+      }
+
+      if (hitIdxs.size === 0) return [];
+
+      const results = [];
+      const sortedIdxs = Array.from(hitIdxs).sort((a, b) => a - b);
+      for (const idx of sortedIdxs) {
+        const video = videos[videoIdxs[idx]];
+        if (!video) continue;
+        const startSeconds = starts[idx] || 0;
+        results.push({
+          score: 1,
+          matchType: 'fulltext',
+          videoTitle: video.title,
+          videoUrl: video.url,
+          startTime: formatSecondsToHMS(startSeconds),
+          startSeconds,
+          text: texts[idx]
+        });
+      }
+      return results;
+    }
+
     async function performSearch() {
       const searchToken = ++activeSearchToken;
       const searchInput = document.getElementById('search-input');
@@ -2652,31 +2787,58 @@
       const summary = document.getElementById('summary');
       const resultsElement = document.getElementById('results');
 
-      setStatus('검색 중...', 'fas fa-spinner fa-spin');
+      setStatus(fulltextCorpus ? '검색 중...' : '전체 자막 데이터를 불러오는 중...', 'fas fa-spinner fa-spin');
       progressBar.style.display = 'block';
       setProgressValue(30);
       resultsContainer.style.display = 'none';
       resultsContainer.setAttribute('aria-busy', 'true');
 
       try {
-        const resp = await fetch(`${AI_API_URL}/api/search?q=${encodeURIComponent(keyword)}&topK=100`, {
+        let semanticError = null;
+        const semanticPromise = fetch(`${AI_API_URL}/api/search?q=${encodeURIComponent(keyword)}&topK=100`, {
           headers: { 'Content-Type': 'application/json' }
+        }).then(async (resp) => {
+          if (!resp.ok) throw new Error(`API 오류: ${resp.status}`);
+          const data = await resp.json();
+          return data.results || [];
+        }).catch((error) => {
+          semanticError = error;
+          console.warn('의미 검색 API 실패:', error);
+          return [];
         });
 
-        if (!resp.ok) {
-          throw new Error(`API 오류: ${resp.status}`);
+        let localResults = [];
+        let localAvailable = false;
+        try {
+          const corpus = await loadFulltextCorpus();
+          if (searchToken !== activeSearchToken) return;
+          if (!fulltextCorpus) fulltextCorpus = corpus;
+          setStatus('전체 자막 검색 중...', 'fas fa-spinner fa-spin');
+          localResults = searchFulltextCorpus(corpus, keyword);
+          localAvailable = true;
+        } catch (error) {
+          console.warn('전체 자막 검색 데이터 로드 실패:', error);
         }
 
-        const data = await resp.json();
-        const results = data.results || [];
-
+        const semanticResults = await semanticPromise;
         if (searchToken !== activeSearchToken) return;
+
+        if (!localAvailable && semanticError) throw semanticError;
+
+        const localVideoUrls = new Set(localResults.map((r) => r.videoUrl));
+        const mergedResults = localResults.concat(
+          semanticResults.filter((r) => !localVideoUrls.has(r.videoUrl))
+        );
 
         setProgressValue(100);
         setStatus('검색 완료', 'fas fa-check-circle');
 
         resultsContainer.style.display = 'block';
-        displaySemanticResults(results, keyword);
+        displaySemanticResults(mergedResults, keyword, {
+          fulltext: localResults.length > 0,
+          exactCount: localResults.length,
+          semanticExtraCount: mergedResults.length - localResults.length
+        });
       } catch (error) {
         console.error('검색 실패:', error);
         if (searchToken === activeSearchToken) {
@@ -2691,8 +2853,8 @@
       }
     }
 
-    // 시맨틱 자막 검색 결과 렌더링 (기존 자막 검색 형식 + 무한 스크롤 + SRT 주변 자막)
-    function displaySemanticResults(results, keyword) {
+    // 전체 자막 검색 + 의미 검색 결과 렌더링 (무한 스크롤 + SRT 주변 자막)
+    function displaySemanticResults(results, keyword, options = {}) {
       const resultsElement = document.getElementById('results');
       const summaryElement = document.getElementById('summary');
       renderPartnerLinks(keyword);
@@ -2728,7 +2890,14 @@
       if (resultsObserver) resultsObserver.disconnect();
 
       const totalMatches = results.length;
-      summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${currentResults.length}개 비디오에서 ${totalMatches}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
+      if (options.fulltext) {
+        const extraText = options.semanticExtraCount > 0
+          ? ` (전체 자막 일치 ${options.exactCount}개 + 의미 검색 ${options.semanticExtraCount}개)`
+          : '';
+        summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${currentResults.length}개 비디오에서 ${totalMatches}개의 자막을 찾았습니다${extraText}.`;
+      } else {
+        summaryElement.innerHTML = `<i class="fas fa-check-circle"></i> ${currentResults.length}개 비디오에서 ${totalMatches}개의 관련 자막을 찾았습니다 (의미 기반 검색).`;
+      }
 
       resultsObserver = new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting && (resultsPage * RESULTS_PER_PAGE) < currentResults.length) {
@@ -2758,7 +2927,7 @@
             </a>
             <div class="video-meta">
               <span class="video-meta-item">${escapeHtml(vg.videoId || '')}</span>
-              <span class="video-meta-item">유사도 ${Math.round((vg.matches[0].score || 0) * 100)}%</span>
+              <span class="video-meta-item">${vg.matches[0].matchType === 'fulltext' ? '전체 자막 일치' : `유사도 ${Math.round((vg.matches[0].score || 0) * 100)}%`}</span>
               <span class="video-meta-item">${vg.matches.length}개 자막</span>
             </div>
             <ul class="subtitle-matches">
