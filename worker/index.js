@@ -30,35 +30,50 @@ async function getChunks(env) {
   return chunksPromise;
 }
 
-// Korean-friendly tokenization: character bigrams + words
-function tokenize(text) {
-  const s = text.toLowerCase().replace(/\s+/g, ' ');
-  const bigrams = new Set();
-  const words = new Set(s.split(' ').filter(w => w.length > 0));
-  for (let i = 0; i < s.length - 1; i++) {
-    bigrams.add(s.slice(i, i + 2));
+// Select one best chunk per video first, then fill remaining slots by score.
+function selectDiverse(scored, topK) {
+  const seen = new Set();
+  const first = [];
+  const rest = [];
+  for (const s of scored) {
+    if (seen.has(s.videoId)) {
+      rest.push(s);
+    } else {
+      seen.add(s.videoId);
+      first.push(s);
+    }
   }
-  return { words, bigrams, raw: s };
+  return first.concat(rest).slice(0, topK);
 }
 
+// Korean-friendly lexical fallback: exact words + character bigrams, no per-chunk Set allocations.
 function lexicalSearch(chunks, question, topK = 15) {
-  const q = tokenize(question);
+  const normalized = question.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!normalized) return [];
+  const words = [...new Set(normalized.split(' ').filter(Boolean))];
+  const compact = normalized.replace(/ /g, '');
+  const bigrams = new Set();
+  for (let i = 0; i < compact.length - 1; i++) {
+    bigrams.add(compact.slice(i, i + 2));
+  }
+
   const scored = [];
   for (let i = 0; i < chunks.length; i++) {
     const ch = chunks[i];
-    const t = tokenize(ch.x);
+    const raw = ch.x.toLowerCase().replace(/\s+/g, ' ');
+    const compactRaw = raw.replace(/ /g, '');
 
     let wordScore = 0;
-    for (const w of q.words) {
-      if (t.raw.includes(w)) wordScore++;
+    for (const w of words) {
+      if (raw.includes(w)) wordScore++;
     }
-    wordScore = q.words.size > 0 ? wordScore / q.words.size : 0;
+    wordScore = words.length > 0 ? wordScore / words.length : 0;
 
     let bigramScore = 0;
-    for (const b of q.bigrams) {
-      if (t.bigrams.has(b)) bigramScore++;
+    for (const b of bigrams) {
+      if (compactRaw.includes(b)) bigramScore++;
     }
-    bigramScore = q.bigrams.size > 0 ? bigramScore / q.bigrams.size : 0;
+    bigramScore = bigrams.size > 0 ? bigramScore / bigrams.size : 0;
 
     // Combined score: bigram is more reliable for Korean
     const score = bigramScore * 0.6 + wordScore * 0.4;
@@ -66,18 +81,7 @@ function lexicalSearch(chunks, question, topK = 15) {
   }
 
   scored.sort((a, b) => b.score - a.score);
-
-  // Diverse selection: prefer top results but limit per video
-  const seen = new Set();
-  const diverse = [];
-  for (const s of scored) {
-    if (diverse.length >= topK) break;
-    if (seen.has(s.videoId) && s.score < 0.3) continue;
-    seen.add(s.videoId);
-    diverse.push(s);
-  }
-
-  return diverse;
+  return selectDiverse(scored, topK);
 }
 
 function extractEmbedding(resp) {
@@ -99,7 +103,8 @@ async function searchChunks(env, question, topK = 15) {
       const embResp = await env.AI.run('@cf/baai/bge-m3', { text: ['query: ' + question] });
       const vec = extractEmbedding(embResp);
       if (vec) {
-        const res = await env.VECTORIZE.query(vec, { topK: topK * 3, returnMetadata: 'all' });
+        // Vectorize allows at most 50 matches when returnMetadata is "all".
+        const res = await env.VECTORIZE.query(vec, { topK: Math.min(50, topK * 3), returnMetadata: 'all' });
         const matches = res?.matches || [];
         const scored = [];
         for (const m of matches) {
@@ -116,14 +121,7 @@ async function searchChunks(env, question, topK = 15) {
           if (!ch.x) continue;
           scored.push({ score: m.score, chunk: ch, videoId: ch.v });
         }
-        const seen = new Set();
-        const diverse = [];
-        for (const s of scored) {
-          if (diverse.length >= topK) break;
-          if (seen.has(s.videoId) && s.score < 0.3) continue;
-          seen.add(s.videoId);
-          diverse.push(s);
-        }
+        const diverse = selectDiverse(scored, topK);
         if (diverse.length > 0) return diverse;
       }
     } catch (e) {
